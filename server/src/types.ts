@@ -17,12 +17,33 @@ export type Freeform = {
   strokeWidth: number;
 };
 
-export type Shape = Rectangle | Freeform;
+export type Ellipse = {
+  id: string;
+  type: "ellipse";
+  x: number;
+  y: number;
+  radiusX: number;
+  radiusY: number;
+  fill: string;
+  stroke: string;
+};
+
+export type TextShape = {
+  id: string;
+  type: "text";
+  x: number;
+  y: number;
+  text: string;
+  fontSize: number;
+  fill: string;
+};
+
+export type Shape = Rectangle | Freeform | Ellipse | TextShape;
 
 // Shape is a discriminated union, so Partial<Shape> would only allow the
 // keys common to every variant. Patches are untagged merges applied by id,
 // so we widen to the union of each variant's partial shape instead.
-export type ShapePatch = Partial<Rectangle> & Partial<Freeform>;
+export type ShapePatch = Partial<Rectangle> & Partial<Freeform> & Partial<Ellipse> & Partial<TextShape>;
 
 export type ClientMessage =
   | { type: "shape:create"; shape: Shape }

@@ -60,7 +60,14 @@ export function useBoardSocket() {
   }, []);
 
   const send = useCallback((message: ClientMessage) => {
-    wsRef.current?.send(JSON.stringify(message));
+    // Calling send() on a socket that isn't OPEN (closing/closed during a
+    // server restart or reconnect window) throws synchronously, which would
+    // abort whatever code runs after it — e.g. the caller's next state
+    // update. Local state is already optimistically updated by the time
+    // this is called, so it's safe to just drop the message here.
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(message));
+    }
   }, []);
 
   const createShape = useCallback(

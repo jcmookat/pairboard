@@ -55,3 +55,18 @@
   color: #b45309;
   background: #fef3c7;
 }
+
+.text-editor {
+  position: absolute;
+  z-index: 20;
+  min-width: 120px;
+  min-height: 1.4em;
+  padding: 0;
+  margin: 0;
+  border: 1px dashed #4a90d9;
+  background: rgba(255, 255, 255, 0.85);
+  font-family: system-ui, sans-serif;
+  line-height: 1.2;
+  resize: both;
+  outline: none;
+}

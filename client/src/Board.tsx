@@ -1,14 +1,15 @@
 import { useRef, useState } from "react";
-import { Stage, Layer, Rect, Line, Transformer } from "react-konva";
+import { Stage, Layer, Rect, Ellipse, Line, Text, Transformer } from "react-konva";
 import type Konva from "konva";
 import type { Shape } from "./types";
 import { useBoardSocket } from "./useBoardSocket";
 
-type Tool = "select" | "rectangle" | "pen";
+type Tool = "select" | "rectangle" | "ellipse" | "pen" | "text";
 
 const STROKE = "#1a1a1a";
 const FILL = "#8ecae6";
 const PEN_STROKE_WIDTH = 3;
+const TEXT_FONT_SIZE = 20;
 // Minimum pixel distance between recorded points while drawing freeform
 // lines — keeps the points array (and the network traffic for it) small
 // without visibly affecting the line's shape.
@@ -27,6 +28,19 @@ function newRectangle(x: number, y: number): Shape {
   };
 }
 
+function newEllipse(x: number, y: number): Shape {
+  return {
+    id: crypto.randomUUID(),
+    type: "ellipse",
+    x,
+    y,
+    radiusX: 0,
+    radiusY: 0,
+    fill: FILL,
+    stroke: STROKE,
+  };
+}
+
 function newFreeform(x: number, y: number): Shape {
   return {
     id: crypto.randomUUID(),
@@ -37,10 +51,43 @@ function newFreeform(x: number, y: number): Shape {
   };
 }
 
+function newTextShape(x: number, y: number): Shape {
+  return {
+    id: crypto.randomUUID(),
+    type: "text",
+    x,
+    y,
+    text: "",
+    fontSize: TEXT_FONT_SIZE,
+    fill: STROKE,
+  };
+}
+
+function boundingBox(
+  start: { x: number; y: number },
+  pos: { x: number; y: number },
+  square: boolean,
+) {
+  let width = Math.abs(pos.x - start.x);
+  let height = Math.abs(pos.y - start.y);
+  if (square) {
+    const side = Math.max(width, height);
+    width = side;
+    height = side;
+  }
+  return {
+    x: pos.x < start.x ? start.x - width : start.x,
+    y: pos.y < start.y ? start.y - height : start.y,
+    width,
+    height,
+  };
+}
+
 export default function Board() {
   const { shapes, connected, createShape, updateShape, deleteShape } = useBoardSocket();
   const [tool, setTool] = useState<Tool>("select");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const draftId = useRef<string | null>(null);
   const startPoint = useRef<{ x: number; y: number } | null>(null);
   const draftPoints = useRef<number[]>([]);
@@ -49,8 +96,9 @@ export default function Board() {
   function handleMouseDown(e: Konva.KonvaEventObject<MouseEvent>) {
     const stage = e.target.getStage();
     const pos = stage?.getPointerPosition();
+    if (!pos) return;
 
-    if (tool === "rectangle" && pos) {
+    if (tool === "rectangle") {
       const shape = newRectangle(pos.x, pos.y);
       draftId.current = shape.id;
       startPoint.current = pos;
@@ -58,11 +106,26 @@ export default function Board() {
       return;
     }
 
-    if (tool === "pen" && pos) {
+    if (tool === "ellipse") {
+      const shape = newEllipse(pos.x, pos.y);
+      draftId.current = shape.id;
+      startPoint.current = pos;
+      createShape(shape);
+      return;
+    }
+
+    if (tool === "pen") {
       const shape = newFreeform(pos.x, pos.y);
       draftId.current = shape.id;
       draftPoints.current = [pos.x, pos.y];
       createShape(shape);
+      return;
+    }
+
+    if (tool === "text") {
+      const shape = newTextShape(pos.x, pos.y);
+      createShape(shape);
+      setEditingId(shape.id);
       return;
     }
 
@@ -75,21 +138,18 @@ export default function Board() {
     const pos = stage?.getPointerPosition();
     if (!pos) return;
 
-    if (tool === "rectangle" && startPoint.current) {
-      const { x: startX, y: startY } = startPoint.current;
-      let width = Math.abs(pos.x - startX);
-      let height = Math.abs(pos.y - startY);
-      if (e.evt.shiftKey) {
-        const side = Math.max(width, height);
-        width = side;
-        height = side;
+    if ((tool === "rectangle" || tool === "ellipse") && startPoint.current) {
+      const box = boundingBox(startPoint.current, pos, e.evt.shiftKey);
+      if (tool === "rectangle") {
+        updateShape(draftId.current, box);
+      } else {
+        updateShape(draftId.current, {
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+          radiusX: box.width / 2,
+          radiusY: box.height / 2,
+        });
       }
-      updateShape(draftId.current, {
-        x: pos.x < startX ? startX - width : startX,
-        y: pos.y < startY ? startY - height : startY,
-        width,
-        height,
-      });
       return;
     }
 
@@ -105,7 +165,7 @@ export default function Board() {
 
   function handleMouseUp() {
     if (!draftId.current) return;
-    if (tool === "rectangle") {
+    if (tool === "rectangle" || tool === "ellipse") {
       setSelectedId(draftId.current);
       setTool("select");
     }
@@ -119,14 +179,24 @@ export default function Board() {
     setSelectedId(id);
   }
 
-  function attachTransformer(node: Konva.Rect | null) {
+  function attachTransformer(node: Konva.Node | null) {
     if (node && transformerRef.current) {
       transformerRef.current.nodes([node]);
       transformerRef.current.getLayer()?.batchDraw();
     }
   }
 
+  function commitTextEdit(id: string) {
+    setEditingId(null);
+    const shape = shapes[id];
+    if (shape?.type === "text" && !shape.text.trim()) {
+      deleteShape(id);
+    }
+  }
+
   const selected = selectedId ? shapes[selectedId] : null;
+  const editingShape = editingId ? shapes[editingId] : null;
+  const canTransform = selected?.type === "rectangle" || selected?.type === "ellipse";
 
   return (
     <div className="board">
@@ -187,6 +257,62 @@ export default function Board() {
               );
             }
 
+            if (shape.type === "ellipse") {
+              return (
+                <Ellipse
+                  key={shape.id}
+                  ref={(node) => {
+                    if (shape.id === selectedId) attachTransformer(node);
+                  }}
+                  x={shape.x}
+                  y={shape.y}
+                  radiusX={shape.radiusX}
+                  radiusY={shape.radiusY}
+                  fill={shape.fill}
+                  stroke={shape.stroke}
+                  strokeWidth={2}
+                  draggable={tool === "select"}
+                  onClick={() => selectShape(shape.id)}
+                  onTap={() => selectShape(shape.id)}
+                  onDragEnd={(e) => updateShape(shape.id, { x: e.target.x(), y: e.target.y() })}
+                  onTransformEnd={(e) => {
+                    const node = e.target as Konva.Ellipse;
+                    const scaleX = node.scaleX();
+                    const scaleY = node.scaleY();
+                    node.scaleX(1);
+                    node.scaleY(1);
+                    updateShape(shape.id, {
+                      x: node.x(),
+                      y: node.y(),
+                      radiusX: Math.max(5, node.radiusX() * scaleX),
+                      radiusY: Math.max(5, node.radiusY() * scaleY),
+                    });
+                  }}
+                />
+              );
+            }
+
+            if (shape.type === "text") {
+              if (shape.id === editingId) return null;
+              return (
+                <Text
+                  key={shape.id}
+                  x={shape.x}
+                  y={shape.y}
+                  text={shape.text}
+                  fontSize={shape.fontSize}
+                  fontFamily="system-ui, sans-serif"
+                  fill={shape.fill}
+                  draggable={tool === "select"}
+                  onClick={() => selectShape(shape.id)}
+                  onTap={() => selectShape(shape.id)}
+                  onDblClick={() => setEditingId(shape.id)}
+                  onDblTap={() => setEditingId(shape.id)}
+                  onDragEnd={(e) => updateShape(shape.id, { x: e.target.x(), y: e.target.y() })}
+                />
+              );
+            }
+
             return (
               <Line
                 key={shape.id}
@@ -212,7 +338,7 @@ export default function Board() {
               />
             );
           })}
-          {selectedId && selected?.type === "rectangle" && (
+          {selectedId && canTransform && (
             <Transformer
               ref={transformerRef}
               rotateEnabled={false}
@@ -223,6 +349,33 @@ export default function Board() {
           )}
         </Layer>
       </Stage>
+      {editingShape?.type === "text" && (
+        <textarea
+          ref={(node) => {
+            // Deferred instead of using autoFocus: the click that creates
+            // this shape is still being resolved by the browser (mousedown
+            // → mouseup → click) when this element mounts. Focusing
+            // synchronously raced that sequence and lost — the browser's
+            // own click handling would steal focus back a tick later,
+            // firing blur before any typing happened. rAF runs after the
+            // click settles.
+            if (node) requestAnimationFrame(() => node.focus());
+          }}
+          className="text-editor"
+          style={{
+            left: editingShape.x,
+            top: editingShape.y,
+            fontSize: editingShape.fontSize,
+            color: editingShape.fill,
+          }}
+          value={editingShape.text}
+          onChange={(e) => updateShape(editingShape.id, { text: e.target.value })}
+          onBlur={() => commitTextEdit(editingShape.id)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") e.currentTarget.blur();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -249,8 +402,14 @@ function Toolbar({
       >
         Rectangle
       </button>
+      <button className={tool === "ellipse" ? "active" : ""} onClick={() => setTool("ellipse")}>
+        Circle
+      </button>
       <button className={tool === "pen" ? "active" : ""} onClick={() => setTool("pen")}>
         Pen
+      </button>
+      <button className={tool === "text" ? "active" : ""} onClick={() => setTool("text")}>
+        Text
       </button>
       {onDelete && (
         <button onClick={onDelete} className="danger">
