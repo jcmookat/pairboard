@@ -1,0 +1,57 @@
+.board {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #f4f4f5;
+}
+
+.toolbar {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 10;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.toolbar button {
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #f4f4f5;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.toolbar button.active {
+  background: #1a1a1a;
+  color: white;
+}
+
+.toolbar button.danger {
+  background: #fde2e2;
+  color: #b42318;
+}
+
+.toolbar .status {
+  margin-left: 8px;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 12px;
+}
+
+.toolbar .status.online {
+  color: #15803d;
+  background: #dcfce7;
+}
+
+.toolbar .status.offline {
+  color: #b45309;
+  background: #fef3c7;
+}
